@@ -55,13 +55,16 @@ const DEFAULT_LABELS = {
   no_matches: "No matching blocks.",
   isolate: "Show only",
   clear_filter: "Show all materials",
+  material_type: "type",
   types: "types",
   previous_page: "Previous page",
   next_page: "Next page",
   clear_selection: "Clear selection",
+  block: "block",
   blocks: "blocks",
   dimensions: "Dimensions",
   basic_models: "Vanilla block models and textures",
+  fallback_model: "block uses a fallback model",
   fallback_models: "blocks use fallback models",
 };
 
@@ -494,7 +497,9 @@ export function create({
       element(
         "strong",
         "",
-        data.blockCount.toLocaleString() + " " + copy.blocks
+        data.blockCount.toLocaleString() +
+          " " +
+          (data.blockCount === 1 ? copy.block : copy.blocks)
       ),
       element("span", "", size.x + " × " + size.y + " × " + size.z)
     );
@@ -505,7 +510,9 @@ export function create({
         " · " +
         data.fallbackBlockCount.toLocaleString() +
         " " +
-        copy.fallback_models;
+        (data.fallbackBlockCount === 1
+          ? copy.fallback_model
+          : copy.fallback_models);
       note.title = data.unsupportedNames.join(", ");
     }
     initLayers(data.bounds);

@@ -111,7 +111,10 @@ export function createMaterials(root, header, copy, listen, selectMaterial) {
     whole.hidden = current.hidden = !layerCounts;
     whole.setAttribute("aria-pressed", String(!onlyLayer));
     current.setAttribute("aria-pressed", String(onlyLayer));
-    count.textContent = matches.length.toLocaleString() + " " + copy.types;
+    count.textContent =
+      matches.length.toLocaleString() +
+      " " +
+      (matches.length === 1 ? copy.material_type : copy.types);
     const pages = Math.ceil(matches.length / PAGE_SIZE);
     page = Math.min(page, Math.max(0, pages - 1));
     paging.hidden = pages < 2;

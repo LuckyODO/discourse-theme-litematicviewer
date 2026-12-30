@@ -311,6 +311,34 @@ test("a rejected cross-section keeps the prior mesh, layer and download usable",
   await expect(page.locator(".litematic-viewer__notice")).toBeHidden();
 });
 
+test("a one-block schematic uses singular English labels and hides layer controls", async ({
+  page,
+}) => {
+  const bytes = encodeLitematicFixture({
+    name: "Single block",
+    regionName: "Test",
+    size: { x: 1, y: 1, z: 1 },
+    palette: ["air", "example:sample_block"],
+    blocks: [1],
+  });
+  await page.route("**/uploads/short-url/pavilion", (route) =>
+    route.fulfill({ body: bytes, contentType: "application/octet-stream" })
+  );
+  await open(page, "?english=1");
+  const summary = page.locator(".litematic-model-summary");
+  await expect(summary.locator("strong")).toHaveText("1 block");
+  await expect(summary.locator("span")).toHaveText("1 × 1 × 1");
+  await expect(page.locator(".litematic-model-note")).toContainText(
+    "1 block uses a fallback model"
+  );
+  await expect(page.locator(".litematic-layer")).toBeDisabled();
+  await expect(page.locator(".litematic-viewer__toolbar")).toBeHidden();
+  await page.locator(".litematic-materials__toggle").click();
+  await expect(page.locator(".litematic-materials__matches")).toHaveText(
+    "1 type"
+  );
+});
+
 test("empty planes, English labels and dark mode survive compact and landscape layouts", async ({
   page,
 }) => {

@@ -75,13 +75,14 @@ RSpec.describe "Litematic attachment previews" do
 
   def expect_preview_result(graphics_available)
     if graphics_available
-      expect(page).to have_css(".litematic-model-summary", text: /1.*1 × 1 × 1/, wait: 20)
+      expect(page).to have_css(".litematic-model-summary strong", exact_text: "1 block", wait: 20)
+      expect(page).to have_css(".litematic-model-summary span", exact_text: "1 × 1 × 1")
       expect(page).to have_no_css(".litematic-preview__status")
       expect(page).to have_css(".litematic-preview__stage canvas", count: 1)
       expect(page).to have_css(".litematic-layer:disabled", visible: :all)
       expect(page).to have_no_css(".litematic-viewer__toolbar")
       expect(page).to have_button("Top")
-      expect(page).to have_button("Reset view")
+      expect(page).to have_css("button.litematic-reset[aria-label='Reset view']")
       expect(find(".litematic-model-summary")["data-block-count"]).to eq("1")
     else
       expect(page).to have_css(
@@ -116,7 +117,7 @@ RSpec.describe "Litematic attachment previews" do
 
           uri = URI(request.url)
           asset_requests << uri.path if @asset_paths.include?(uri.path)
-          unless [Capybara.server_host, "localhost", "test.localhost"].include?(uri.host)
+          if [Capybara.server_host, "localhost", "test.localhost"].exclude?(uri.host)
             external_requests << request.url
           end
         end,
@@ -320,6 +321,7 @@ RSpec.describe "Litematic attachment previews" do
       expect(material_toggle["aria-expanded"]).to eq("true")
       within ".litematic-materials__panel" do
         expect(page).to have_content("Entire schematic")
+        expect(page).to have_css(".litematic-materials__matches", exact_text: "1 type")
         expect(page).to have_css("li .litematic-materials__name", text: "Stone", count: 1)
         expect(page).to have_css("li .litematic-materials__quantity", text: "1", count: 1)
       end

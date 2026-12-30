@@ -114,13 +114,16 @@ export default class LitematicPreview extends Component {
         "no_matches",
         "isolate",
         "clear_filter",
+        "material_type",
         "types",
         "previous_page",
         "next_page",
         "clear_selection",
+        "block",
         "blocks",
         "dimensions",
         "basic_models",
+        "fallback_model",
         "fallback_models",
       ].map((key) => [key, i18n(themePrefix(`litematic.${key}`))])
     );
