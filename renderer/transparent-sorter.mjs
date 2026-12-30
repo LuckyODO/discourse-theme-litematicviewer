@@ -38,17 +38,23 @@ export function createTransparentSorter(
   let order = new Uint32Array(translucentFaceCount);
   let scratch = new Uint32Array(translucentFaceCount);
   const buckets = new Uint32Array(256);
-  const previous = new Float64Array(16);
+  const previous = new Float64Array(3);
   let initialized = false;
 
   function update(view) {
     if (
       initialized &&
-      previous.every((value, index) => value === view[index])
+      Math.abs(previous[0] - view[2]) < 1e-10 &&
+      Math.abs(previous[1] - view[6]) < 1e-10 &&
+      Math.abs(previous[2] - view[10]) < 1e-10
     ) {
       return false;
     }
-    previous.set(view);
+    // Panning and dollying add the same depth to every face. Comparing only
+    // the view direction also tolerates OrbitControls' round-off on zoom.
+    previous[0] = view[2];
+    previous[1] = view[6];
+    previous[2] = view[10];
     initialized = true;
     for (let face = 0; face < translucentFaceCount; face++) {
       const offset = face * 3;
@@ -56,8 +62,7 @@ export function createTransparentSorter(
       floatKeys[face] = -(
         view[2] * centers[offset] +
         view[6] * centers[offset + 1] +
-        view[10] * centers[offset + 2] +
-        view[14]
+        view[10] * centers[offset + 2]
       );
       const bits = keys[face];
       keys[face] = ~(bits & 0x80000000 ? ~bits : bits ^ 0x80000000);

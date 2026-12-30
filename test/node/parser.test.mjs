@@ -313,13 +313,13 @@ test("gzip Litematic loads typed blocks, metadata and material counts without ne
   assert.deepEqual(scene.bounds, { min: [0, 0, 0], max: [2, 1, 1] });
   assert.equal(scene.blockCount, 1);
   assert.equal(scene.volume, 2);
-  assert.ok(scene.regions[0].blocks instanceof Uint32Array);
+  assert.ok(scene.regions[0].blocks instanceof Uint8Array);
   assert.deepEqual([...scene.regions[0].blocks], [0, 1]);
   assert.deepEqual(scene.materials, [{ name: "minecraft:stone", count: 1 }]);
 });
 
 test("continuous packed states decode across 32-bit and 64-bit boundaries", () => {
-  for (const paletteLength of [2, 5, 17, 129, 513]) {
+  for (const paletteLength of [2, 5, 17, 129, 255, 256, 513]) {
     const names = Array.from(
       { length: paletteLength },
       (_, i) => `example:block_${i}`
@@ -331,12 +331,34 @@ test("continuous packed states decode across 32-bit and 64-bit boundaries", () =
     const scene = parseLitematicData(
       nbt(schematic({ packed: region({ size: [131, 1, 1], names, indices }) }))
     );
+    assert.equal(
+      scene.regions[0].blocks.BYTES_PER_ELEMENT,
+      paletteLength < 256 ? 1 : 2
+    );
     assert.deepEqual(
       [...scene.regions[0].blocks],
       indices,
       `palette size ${paletteLength}`
     );
   }
+});
+
+test("palette storage reserves a valid extra air index during overlap removal", () => {
+  const names = Array.from(
+    { length: 256 },
+    (_, index) => "test:block_" + index
+  );
+  const scene = parseLitematicData(
+    nbt(
+      schematic({
+        base: region({ names, indices: [255, 1] }),
+        clear: region({ position: [1, 0, 0], size: [1, 1, 1], indices: [0] }),
+      })
+    )
+  );
+  assert.deepEqual([...scene.regions[0].blocks], [255, 256]);
+  assert.equal(scene.blockCount, 1);
+  assert.equal(scene.materials[0].name, "test:block_255");
 });
 
 test("minimum two bits also applies to a one-entry palette", () => {

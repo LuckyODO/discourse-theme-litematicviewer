@@ -101,12 +101,20 @@ for (const kind of ["single", "paired", "left", "right"]) {
         "ready"
       );
       const center = new Vector3(size.x / 2, 7 / 16, size.z / 2);
+      // Use the real horizontal field of view so the test camera still sees
+      // both halves on a tall phone, independent of the viewer's chosen FOV.
+      const horizontalScale = await page.evaluate(
+        () => window.chestProjection[0]
+      );
       for (const [side, direction] of Object.entries(sides)) {
         const camera = center
           .clone()
           .addScaledVector(
             new Vector3(...direction),
-            Math.max(3, size.x * 2, size.z * 2)
+            Math.max(
+              3,
+              Math.max(size.x, size.z) * (0.6 * horizontalScale + 0.5)
+            )
           );
         const view = new Matrix4()
           .lookAt(camera, center, new Vector3(0, 1, 0))

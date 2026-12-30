@@ -604,6 +604,12 @@ function fallbackQuad(face) {
   };
 }
 
+function coversUnitFace([u0, v0, u1, v1]) {
+  return (
+    u0 <= EPSILON && v0 <= EPSILON && u1 >= 1 - EPSILON && v1 >= 1 - EPSILON
+  );
+}
+
 function compileModel(entry, seed = 0, blockEntity = null) {
   const name = typeof entry === "string" ? entry : entry.name;
   if (name?.startsWith("minecraft:") && AIR.has(name.slice(10))) {
@@ -630,17 +636,31 @@ function compileModel(entry, seed = 0, blockEntity = null) {
     }
   }
   const coverage = boundaryCoverage(faces);
-  faces = faces.map((face) => ({
-    ...face,
-    projection: rectangleProjection(face),
-  }));
+  faces = faces.map((face) => {
+    const projection = rectangleProjection(face);
+    let corners;
+    if (projection?.rectangular && face.layer === "opaque" && !face.cutout) {
+      const { u, v, rect } = projection;
+      // Only complete, axis-aligned faces share voxel corners. Keep clipped,
+      // sloped and decorated surfaces on their original shading path.
+      if (
+        coversUnitFace(rect) &&
+        rect.every((n, i) => Math.abs(n - (i < 2 ? 0 : 1)) < EPSILON)
+      ) {
+        corners = [0, 3, 6, 9].map(
+          (i) =>
+            Math.round(face.vertices[i + u]) +
+            2 * Math.round(face.vertices[i + v])
+        );
+      }
+    }
+    return { ...face, projection, corners };
+  });
   // Fluid occupancy is independent of visual opacity: full glass/leaves hold
   // the shoreline while their textures still reveal neighboring surfaces.
-  const solid = coverage.every((rectangles) =>
-    rectangles.some(
-      ([u0, v0, u1, v1]) =>
-        u0 <= EPSILON && v0 <= EPSILON && u1 >= 1 - EPSILON && v1 >= 1 - EPSILON
-    )
+  const solid = coverage.every((rectangles) => rectangles.some(coversUnitFace));
+  const opaqueCube = occlusion.every((rectangles) =>
+    rectangles.some(coversUnitFace)
   );
   return {
     name,
@@ -649,6 +669,8 @@ function compileModel(entry, seed = 0, blockEntity = null) {
     occlusion,
     coverage,
     solid,
+    opaqueCube,
+    cullable: !fluid && faces.every((face) => face.corners),
     fallback,
     sameGlass:
       name?.startsWith("minecraft:") &&
@@ -720,12 +742,34 @@ function clipQuad(face, covers) {
       }
       uvs.push(...texcoord);
     }
-    return { ...face, vertices, uvs, projection: null };
+    return { ...face, vertices, uvs, projection: null, corners: undefined };
   });
 }
 
+const ORDER = [0, 1, 2, 0, 2, 3];
+
+// The two triangles on a sloping fluid surface can have different normals.
+function fluidNormal(vertices, start) {
+  const a = ORDER[start + 1] * 3;
+  const b = ORDER[start + 2] * 3;
+  const ax = vertices[a] - vertices[0],
+    ay = vertices[a + 1] - vertices[1],
+    az = vertices[a + 2] - vertices[2];
+  const bx = vertices[b] - vertices[0],
+    by = vertices[b + 1] - vertices[1],
+    bz = vertices[b + 2] - vertices[2];
+  const nx = ay * bz - az * by,
+    ny = az * bx - ax * bz,
+    nz = ax * by - ay * bx;
+  const length = Math.hypot(nx, ny, nz) || 1;
+  return [nx / length, ny / length, nz / length];
+}
+
 class MeshWriter {
-  constructor() {
+  constructor(packed) {
+    this.packed = packed;
+    this.Normals = packed ? Int8Array : Float32Array;
+    this.Colors = packed ? Uint8Array : Float32Array;
     this.layers = [
       { chunks: [], faceCount: 0 },
       { chunks: [], faceCount: 0 },
@@ -733,7 +777,7 @@ class MeshWriter {
     this.faceCount = 0;
   }
 
-  face(face, x, y, z, variation) {
+  face(face, x, y, z, variation, cell, lighting) {
     const translucent = face.layer === "translucent";
     const layer = this.layers[translucent ? 1 : 0];
     if (
@@ -750,13 +794,16 @@ class MeshWriter {
     if (slot === 0) {
       layer.chunks.push({
         positions: new Float32Array(CHUNK_FACES * 18),
-        normals: new Float32Array(CHUNK_FACES * 18),
-        colors: new Float32Array(CHUNK_FACES * 18),
+        normals: new this.Normals(CHUNK_FACES * 18),
+        colors: new this.Colors(CHUNK_FACES * 18),
+        cells: this.packed ? new Uint32Array(CHUNK_FACES) : null,
         uvs: new Float32Array(CHUNK_FACES * 12),
       });
     }
     const chunk = layer.chunks[layer.chunks.length - 1];
-    const origin = [x, y, z];
+    if (this.packed) {
+      chunk.cells[slot] = cell;
+    }
     const normal = face.shadeNormal || face.normal;
     const shade =
       (face.shade === false
@@ -766,39 +813,40 @@ class MeshWriter {
           normal[2] ** 2 * 0.94) * variation;
     let offset = slot * 18;
     let uvOffset = slot * 12;
-    const order = [0, 1, 2, 0, 2, 3];
-    for (let vertex = 0; vertex < order.length; vertex++) {
-      const corner = order[vertex];
-      let surfaceNormal = face.normal;
-      if (face.fluid && face.cullface === 3) {
-        const start = vertex < 3 ? 0 : 3;
-        const a = [0, 1, 2].map(
-          (axis) =>
-            face.vertices[order[start + 1] * 3 + axis] -
-            face.vertices[order[start] * 3 + axis]
-        );
-        const b = [0, 1, 2].map(
-          (axis) =>
-            face.vertices[order[start + 2] * 3 + axis] -
-            face.vertices[order[start] * 3 + axis]
-        );
-        surfaceNormal = [
-          a[1] * b[2] - a[2] * b[1],
-          a[2] * b[0] - a[0] * b[2],
-          a[0] * b[1] - a[1] * b[0],
-        ];
-        const magnitude = Math.hypot(...surfaceNormal) || 1;
-        surfaceNormal = surfaceNormal.map((value) => value / magnitude);
+    const flat = !(face.fluid && face.cullface === 3);
+    const scale = this.packed ? 127 : 1;
+    let nx = this.packed ? Math.round(face.normal[0] * scale) : face.normal[0];
+    let ny = this.packed ? Math.round(face.normal[1] * scale) : face.normal[1];
+    let nz = this.packed ? Math.round(face.normal[2] * scale) : face.normal[2];
+    const red = face.tint[0] * shade,
+      green = face.tint[1] * shade,
+      blue = face.tint[2] * shade;
+    for (let vertex = 0; vertex < ORDER.length; vertex++) {
+      const corner = ORDER[vertex];
+      if (!flat && (vertex === 0 || vertex === 3)) {
+        [nx, ny, nz] = fluidNormal(face.vertices, vertex);
+        if (this.packed) {
+          nx = Math.round(nx * scale);
+          ny = Math.round(ny * scale);
+          nz = Math.round(nz * scale);
+        }
       }
+      const brightness = lighting ? lighting[face.corners[corner]] : 1;
       chunk.uvs[uvOffset++] = face.uvs[corner * 2];
       chunk.uvs[uvOffset++] = face.uvs[corner * 2 + 1];
-      for (let axis = 0; axis < 3; axis++) {
-        chunk.positions[offset] =
-          origin[axis] + face.vertices[corner * 3 + axis];
-        chunk.normals[offset] = surfaceNormal[axis];
-        chunk.colors[offset] = Math.min(1, face.tint[axis] * shade);
-        offset++;
-      }
+      chunk.positions[offset] = x + face.vertices[corner * 3];
+      chunk.positions[offset + 1] = y + face.vertices[corner * 3 + 1];
+      chunk.positions[offset + 2] = z + face.vertices[corner * 3 + 2];
+      chunk.normals[offset] = nx;
+      chunk.normals[offset + 1] = ny;
+      chunk.normals[offset + 2] = nz;
+      const r = Math.min(1, red * brightness),
+        g = Math.min(1, green * brightness),
+        b = Math.min(1, blue * brightness);
+      chunk.colors[offset] = this.packed ? Math.round(r * 255) : r;
+      chunk.colors[offset + 1] = this.packed ? Math.round(g * 255) : g;
+      chunk.colors[offset + 2] = this.packed ? Math.round(b * 255) : b;
+      offset += 3;
     }
     this.faceCount++;
     layer.faceCount++;
@@ -808,13 +856,16 @@ class MeshWriter {
     const length = this.faceCount * 18;
     const result = {
       positions: new Float32Array(length),
-      normals: new Float32Array(length),
-      colors: new Float32Array(length),
+      normals: new this.Normals(length),
+      colors: new this.Colors(length),
       uvs: new Float32Array(this.faceCount * 12),
       faceCount: this.faceCount,
       opaqueFaceCount: this.layers[0].faceCount,
       translucentFaceCount: this.layers[1].faceCount,
     };
+    if (this.packed) {
+      result.cells = new Uint32Array(this.faceCount);
+    }
     let offset = 0;
     for (const layer of this.layers) {
       let remaining = layer.faceCount * 18;
@@ -827,6 +878,9 @@ class MeshWriter {
           chunk.uvs.subarray(0, (count / 18) * 12),
           (offset / 18) * 12
         );
+        if (this.packed) {
+          result.cells.set(chunk.cells.subarray(0, count / 18), offset / 18);
+        }
         offset += count;
         remaining -= count;
       }
@@ -838,21 +892,28 @@ class MeshWriter {
 
 /** Bundled vanilla models with explicit fallback. cutY is inclusive world Y; output is relative
  * to scene.bounds.min so even distant regions retain Float32 block precision. */
-export function buildMesh(scene, cutY = Infinity) {
+export function buildMesh(scene, cutY = Infinity, singleLayer = false) {
+  return createMesher(scene)(cutY, singleLayer);
+}
+
+// One preview owns one bounded set of resolved variants. Keep only compact
+// cell references between layer requests, never previous meshes.
+export function createMesher(scene, { packed = false, samples } = {}) {
+  const variants = [null];
   const origin = scene.bounds?.min || [0, 0, 0];
   const regions = scene.regions.map((region, regionIndex) => ({
     ...region,
     regionIndex,
     models: new Map(),
-    decorations: new Map(),
+    cells: new Uint16Array(region.blocks.length),
     max: region.position.map((value, axis) => value + region.size[axis]),
   }));
   let modelCount = 0;
   let variantCount = 0;
   let compiledFaceCount = 0;
   const compiledStates = new Map();
-  // Only region-boundary lookups can cross this short adjacency list. No
-  // per-cell map, string keys, or copy of the decoded block volume is needed.
+  // A compact variant index costs two bytes per cell. Overlapping and
+  // adjoining regions share this candidate list for cross-boundary culling.
   const adjacent = regions.map((region, index) =>
     regions.filter(
       (other, otherIndex) =>
@@ -895,7 +956,7 @@ export function buildMesh(scene, cutY = Infinity) {
       other.properties?.type === connection.type
     );
   };
-  const modelFor = (region, index, x, y, z) => {
+  const modelFor = (region, index, x, y, z, cell) => {
     let state = region.models.get(index);
     if (!state) {
       const entry = region.palette[index];
@@ -933,20 +994,9 @@ export function buildMesh(scene, cutY = Infinity) {
     let blockEntity;
     let decoration = "";
     if (region.blockEntities?.size) {
-      const cell =
-        x -
-        region.position[0] +
-        region.size[0] *
-          (z - region.position[2] + region.size[2] * (y - region.position[1]));
       blockEntity = region.blockEntities.get(cell);
       if (blockEntity) {
-        // Neighbor face queries reuse the same canonical decoration key.
-        // The sparse map is bounded by the parser's block-entity budget.
-        decoration = region.decorations.get(cell);
-        if (decoration === undefined) {
-          decoration = specialModelKey(state.entry, blockEntity);
-          region.decorations.set(cell, decoration);
-        }
+        decoration = specialModelKey(state.entry, blockEntity);
       }
     }
     // Selection boundaries can retain a double-chest state without its other
@@ -982,11 +1032,43 @@ export function buildMesh(scene, cutY = Infinity) {
         error.category = "too_complex";
         throw error;
       }
-      state.variants.set(variant, model);
+      if (model) {
+        variants.push(model);
+        if (samples && !samples.has(model.name)) {
+          samples.set(model.name, materialSample(model));
+        }
+      }
+      state.variants.set(variant, model ? variants.length - 1 : 0);
     }
     return state.variants.get(variant);
   };
-  const modelAt = (region, x, y, z) => {
+  for (const region of regions) {
+    const [sx, , sz] = region.size;
+    const [ox, oy, oz] = region.position;
+    const simple = [];
+    for (let cell = 0; cell < region.blocks.length; cell++) {
+      const paletteIndex = region.blocks[cell];
+      let id = simple[paletteIndex];
+      if (id === undefined) {
+        const x = ox + (cell % sx);
+        const z = oz + (Math.floor(cell / sx) % sz);
+        const y = oy + Math.floor(cell / (sx * sz));
+        id = modelFor(region, paletteIndex, x, y, z, cell);
+        const state = region.models.get(paletteIndex);
+        if (
+          id === 0 ||
+          (state.period === 1 && !state.chest && !region.blockEntities?.size)
+        ) {
+          simple[paletteIndex] = id;
+        }
+      }
+      region.cells[cell] = id;
+    }
+    region.models.clear();
+  }
+  compiledStates.clear();
+
+  const modelAt = (models, region, x, y, z) => {
     const [ox, oy, oz] = region.position;
     const [sx, sy, sz] = region.size;
     x -= ox;
@@ -995,109 +1077,268 @@ export function buildMesh(scene, cutY = Infinity) {
     if (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) {
       return null;
     }
-    return modelFor(
-      region,
-      region.blocks[x + sx * (z + sz * y)],
-      x + ox,
-      y + oy,
-      z + oz
-    );
+    return models[region.cells[x + sx * (z + sz * y)]];
   };
-  const writer = new MeshWriter();
-  let fallbackBlockCount = 0;
-  const unsupportedNames = new Set();
-  for (let regionIndex = 0; regionIndex < regions.length; regionIndex++) {
-    const region = regions[regionIndex];
-    const [sx, sy, sz] = region.size;
-    const [ox, oy, oz] = region.position;
-    const neighbor = (x, y, z) => {
-      if (y > cutY) {
-        return null;
-      }
-      const own = modelAt(region, x, y, z);
-      if (own) {
-        return own;
-      }
-      for (const other of adjacent[regionIndex]) {
-        const found = modelAt(other, x, y, z);
-        if (found) {
-          return found;
+
+  return function meshLayer(
+    cutY = Infinity,
+    singleLayer = false,
+    materialName
+  ) {
+    // Filter the bounded variant table, not the block volume. Hidden blocks
+    // must not occlude the selected surfaces or affect fluid heights.
+    const models = materialName
+      ? variants.map((model) => (model?.name === materialName ? model : null))
+      : variants;
+    const minY = singleLayer ? cutY : -Infinity;
+    const writer = new MeshWriter(packed);
+    let fallbackBlockCount = 0;
+    const unsupportedNames = new Set();
+    const counts = singleLayer && scene.materials ? new Map() : null;
+    const neighbors = new Array(6);
+    for (const region of regions) {
+      const [sx, sy, sz] = region.size;
+      const [ox, oy, oz] = region.position;
+      const others = adjacent[region.regionIndex];
+      const neighbor = (x, y, z) => {
+        if (y < minY || y > cutY) {
+          return null;
         }
-      }
-      return null;
-    };
-    for (let ly = 0; ly < sy && oy + ly <= cutY; ly++) {
-      const y = oy + ly;
-      for (let lz = 0; lz < sz; lz++) {
-        const z = oz + lz;
-        for (let lx = 0; lx < sx; lx++) {
-          const x = ox + lx;
-          const model = modelFor(
-            region,
-            region.blocks[lx + sx * (lz + sz * ly)],
-            x,
-            y,
-            z
-          );
-          if (!model) {
-            continue;
-          }
-          if (model.fallback) {
-            fallbackBlockCount++;
-            if (unsupportedNames.size < 20) {
-              unsupportedNames.add(model.name);
+        let found = modelAt(models, region, x, y, z);
+        if (!found) {
+          for (const other of others) {
+            found = modelAt(models, other, x, y, z);
+            if (found) {
+              break;
             }
           }
-          const variation = 0.97 + (positionHash(x, y, z) % 61) / 1000;
-          const neighbors = [
-            neighbor(x - 1, y, z),
-            neighbor(x + 1, y, z),
-            neighbor(x, y - 1, z),
-            neighbor(x, y + 1, z),
-            neighbor(x, y, z - 1),
-            neighbor(x, y, z + 1),
-          ];
-          const emit = (face) => {
-            const direction = face.cullface;
-            const other = direction >= 0 ? neighbors[direction] : null;
-            const opposite = direction % 2 ? direction - 1 : direction + 1;
-            let quads = [face];
-            if (face.fluid && model.fluid.waterlogged && direction >= 0) {
-              quads = clipQuad(face, model.occlusion[direction]);
+        }
+        return found;
+      };
+      const cornerLight = createCornerLight(neighbor);
+      // A single layer visits just that plane, even high in a tall schematic.
+      for (let ly = Math.max(0, minY - oy); ly < sy && oy + ly <= cutY; ly++) {
+        const y = oy + ly;
+        for (let lz = 0; lz < sz; lz++) {
+          const z = oz + lz;
+          let cell = sx * (lz + sz * ly);
+          for (let lx = 0; lx < sx; lx++, cell++) {
+            const index = region.cells[cell];
+            if (counts && index) {
+              const { name } = variants[index];
+              counts.set(name, (counts.get(name) || 0) + 1);
             }
-            if (other) {
+            const model = models[index];
+            if (!model) {
+              continue;
+            }
+            const x = ox + lx;
+            if (model.fallback) {
+              fallbackBlockCount++;
+              if (unsupportedNames.size < 20) {
+                unsupportedNames.add(model.name);
+              }
+            }
+            if (others.length === 0) {
+              const { cells } = region;
+              neighbors[0] = lx > 0 ? models[cells[cell - 1]] : null;
+              neighbors[1] = lx + 1 < sx ? models[cells[cell + 1]] : null;
+              neighbors[2] =
+                ly > 0 && y > minY ? models[cells[cell - sx * sz]] : null;
+              neighbors[3] =
+                ly + 1 < sy && y < cutY ? models[cells[cell + sx * sz]] : null;
+              neighbors[4] = lz > 0 ? models[cells[cell - sx]] : null;
+              neighbors[5] = lz + 1 < sz ? models[cells[cell + sx]] : null;
+            } else {
+              neighbors[0] = neighbor(x - 1, y, z);
+              neighbors[1] = neighbor(x + 1, y, z);
+              neighbors[2] = neighbor(x, y - 1, z);
+              neighbors[3] = neighbor(x, y + 1, z);
+              neighbors[4] = neighbor(x, y, z - 1);
+              neighbors[5] = neighbor(x, y, z + 1);
+            }
+            // Skip the interior of solid builds before touching any faces.
+            // Models with partial geometry or fluids still need clipping.
+            if (
+              model.cullable &&
+              neighbors[0]?.opaqueCube &&
+              neighbors[1]?.opaqueCube &&
+              neighbors[2]?.opaqueCube &&
+              neighbors[3]?.opaqueCube &&
+              neighbors[4]?.opaqueCube &&
+              neighbors[5]?.opaqueCube
+            ) {
+              continue;
+            }
+            const variation = 0.97 + (positionHash(x, y, z) % 61) / 1000;
+            // 22 bits cover the four-million-cell budget, 8 the region index.
+            const source = region.regionIndex * CELL_STRIDE + cell;
+            const connected =
+              neighbors[0] ||
+              neighbors[1] ||
+              neighbors[2] ||
+              neighbors[3] ||
+              neighbors[4] ||
+              neighbors[5];
+            const emit = (face) => {
+              const direction = face.cullface;
+              const other = direction >= 0 ? neighbors[direction] : null;
+              // Most faces in a dense build are hidden. Avoid creating arrays
+              // and running rectangle clipping on every interior face.
+              if (other?.opaqueCube && face.corners) {
+                return;
+              }
+              const opposite = direction ^ 1;
               const covers =
-                model.sameGlass && other.name === model.name
+                other &&
+                (model.sameGlass && other.name === model.name
                   ? other.coverage[opposite]
-                  : other.occlusion[opposite];
-              quads = quads.flatMap((quad) => clipQuad(quad, covers));
-            }
-            for (const quad of quads) {
-              writer.face(
-                quad,
-                x - origin[0],
-                y - origin[1],
-                z - origin[2],
-                variation
+                  : other.occlusion[opposite]);
+              const own =
+                face.fluid &&
+                model.fluid.waterlogged &&
+                direction >= 0 &&
+                model.occlusion[direction];
+              if (!covers?.length && !own?.length) {
+                const lighting =
+                  connected && face.corners && cornerLight(x, y, z, direction);
+                writer.face(
+                  face,
+                  x - origin[0],
+                  y - origin[1],
+                  z - origin[2],
+                  variation,
+                  source,
+                  lighting
+                );
+                return;
+              }
+              const quads = clipQuad(face, own);
+              for (const quad of quads) {
+                for (const visible of clipQuad(quad, covers)) {
+                  writer.face(
+                    visible,
+                    x - origin[0],
+                    y - origin[1],
+                    z - origin[2],
+                    variation,
+                    source
+                  );
+                }
+              }
+            };
+            model.faces.forEach(emit);
+            if (model.fluid) {
+              const fluidFaces = createFluidFaces(model.fluid, (dx, dy, dz) =>
+                dx === 0 && dy === 0 && dz === 0
+                  ? model
+                  : neighbor(x + dx, y + dy, z + dz)
               );
+              fluidFaces.forEach(emit);
             }
-          };
-          model.faces.forEach(emit);
-          if (model.fluid) {
-            const fluidFaces = createFluidFaces(model.fluid, (dx, dy, dz) =>
-              dx === 0 && dy === 0 && dz === 0
-                ? model
-                : neighbor(x + dx, y + dy, z + dz)
-            );
-            fluidFaces.forEach(emit);
           }
         }
       }
     }
+    return {
+      ...writer.finish(),
+      fallbackBlockCount,
+      unsupportedNames: [...unsupportedNames].sort(),
+      layerCounts: counts
+        ? Uint32Array.from(
+            scene.materials,
+            (entry) => counts.get(entry.name) || 0
+          )
+        : undefined,
+    };
+  };
+}
+
+export const CELL_STRIDE = 2 ** 22;
+
+// Retain just a representative texture rectangle, never the full model, for
+// the material list. UVs here use the flipped atlas already held by WebGL.
+function materialSample(model) {
+  let sample;
+  let best = 0;
+  for (const face of model.faces) {
+    const uv = face.uvs;
+    const u0 = Math.min(uv[0], uv[2], uv[4], uv[6]);
+    const u1 = Math.max(uv[0], uv[2], uv[4], uv[6]);
+    const v0 = Math.min(uv[1], uv[3], uv[5], uv[7]);
+    const v1 = Math.max(uv[1], uv[3], uv[5], uv[7]);
+    const weight =
+      (u1 - u0) *
+      (v1 - v0) *
+      (face.normal[1] === -1 ? 0.1 : face.normal[1] === 1 ? 1.05 : 1);
+    if (weight > best) {
+      best = weight;
+      sample = [u0, v0, u1 - u0, v1 - v0, ...face.tint];
+    }
   }
+  if (!sample && model.fluid) {
+    const top = blockTextures(model.name)[3];
+    const [du, , u0, , , v1] = top.uv;
+    const dv = Math.abs(top.uv[4]);
+    sample = [u0, v1 - dv, du, dv, ...top.tint];
+  }
+  return sample;
+}
+
+export function inspectCell(scene, source) {
+  if (!Number.isSafeInteger(source) || source < 0) {
+    return;
+  }
+  const region = scene.regions[Math.floor(source / CELL_STRIDE)];
+  const index = source % CELL_STRIDE;
+  if (!region || index >= region.blocks.length) {
+    return;
+  }
+  const [sx, , sz] = region.size;
+  const [ox, oy, oz] = region.position;
+  const entry = region.palette[region.blocks[index]];
   return {
-    ...writer.finish(),
-    fallbackBlockCount,
-    unsupportedNames: [...unsupportedNames].sort(),
+    name: entry.name,
+    position: [
+      ox + (index % sx),
+      oy + Math.floor(index / (sx * sz)),
+      oz + (Math.floor(index / sx) % sz),
+    ],
+    properties: entry.properties,
+  };
+}
+
+// Sample the ring just outside each face. Only solid opaque neighbors cast
+// contact shading. These four factors are baked into the existing colors.
+function createCornerLight(neighbor) {
+  const light = new Float32Array(4);
+  const blocked = (x, y, z) => (neighbor(x, y, z)?.opaqueCube ? 1 : 0);
+  return (x, y, z, direction) => {
+    const axis = direction >> 1;
+    const sign = direction % 2 ? 1 : -1;
+    if (axis === 0) {
+      x += sign;
+    } else if (axis === 1) {
+      y += sign;
+    } else {
+      z += sign;
+    }
+    const u = (du, dv) =>
+      axis === 0
+        ? blocked(x, y + du, z + dv)
+        : axis === 1
+          ? blocked(x + du, y, z + dv)
+          : blocked(x + du, y + dv, z);
+    const left = u(-1, 0),
+      right = u(1, 0),
+      bottom = u(0, -1),
+      top = u(0, 1);
+    for (let i = 0; i < 4; i++) {
+      const sides = (i & 1 ? right : left) + (i & 2 ? top : bottom);
+      const amount =
+        sides === 2 ? 3 : sides + u(i & 1 ? 1 : -1, i & 2 ? 1 : -1);
+      light[i] = 1 - amount * 0.145;
+    }
+    return light;
   };
 }

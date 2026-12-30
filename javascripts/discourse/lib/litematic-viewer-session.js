@@ -159,6 +159,13 @@ export function createViewerSession({
       if (prefixBytes !== GZIP_PREFIX.length) {
         throw new PreviewError("invalid");
       }
+      if (
+        chunks.length === 1 &&
+        chunks[0].byteOffset === 0 &&
+        chunks[0].buffer.byteLength === size
+      ) {
+        return chunks[0].buffer;
+      }
       const bytes = new Uint8Array(size);
       let offset = 0;
       for (const chunk of chunks) {
@@ -215,6 +222,11 @@ export function createViewerSession({
         workerUrl: worker.href,
         theme,
         labels,
+        onProgress: (stage) => {
+          if (!stopped && (stage === "parse" || stage === "mesh")) {
+            status("loading", { phase: stage });
+          }
+        },
         onReady: () => {
           if (!stopped) {
             clearTimeout(timer);

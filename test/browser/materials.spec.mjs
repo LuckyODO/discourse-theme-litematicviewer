@@ -48,7 +48,7 @@ test("materials remain readable with Discourse details styles and keyboard contr
   await expect(list.locator("li")).toHaveCount(5);
   await expect(
     list.locator("li").filter({ hasText: "grass_block" })
-  ).toHaveText("grass_block81");
+  ).toHaveText("草方块grass_block81");
   await expect(
     list.locator("li").filter({ hasText: "grass_block" })
   ).toBeInViewport();
@@ -84,11 +84,14 @@ test("materials remain readable with Discourse details styles and keyboard contr
     "aria-expanded",
     "false"
   );
+  // Keep thumbnail canvases and long lists out of the collapsed preview.
+  await expect(page.locator(".litematic-materials__list li")).toHaveCount(0);
+  await page.locator(".litematic-materials__toggle").click();
   await expect(page.locator(".litematic-materials__list li")).toHaveCount(5);
   expect(errors).toEqual([]);
 });
 
-test("long material IDs wrap and capped lists remain keyboard scrollable", async ({
+test("long IDs wrap, pages scroll by keyboard, and search includes every material", async ({
   page,
 }) => {
   const names = Array.from(
@@ -109,7 +112,7 @@ test("long material IDs wrap and capped lists remain keyboard scrollable", async
   const toggle = await openMaterials(page);
   await expect(toggle).toHaveText("材料 (205)");
   const list = page.getByRole("list", { name: "材料" });
-  await expect(list.locator("li")).toHaveCount(201);
+  await expect(list.locator("li")).toHaveCount(50);
   const dimensions = await list.evaluate((node) => ({
     width: node.clientWidth,
     contentWidth: node.scrollWidth,
@@ -121,6 +124,29 @@ test("long material IDs wrap and capped lists remain keyboard scrollable", async
   expect(dimensions.height).toBeGreaterThan(80);
   await list.focus();
   await list.press("End");
-  await expect(list.locator("li").last()).toHaveText("+5 种其他方块");
+  await expect(list.locator("li").last()).toContainText(names[49]);
   await expect(list.locator("li").last()).toBeInViewport();
+  const next = page.getByRole("button", { name: "下一页" });
+  for (let number = 2; number <= 5; number++) {
+    await next.click();
+    await expect(list).toBeFocused();
+    await expect(list.locator("li").first()).toBeInViewport();
+    await expect(page.locator(".litematic-materials__pages")).toContainText(
+      number + " / 5"
+    );
+  }
+  await expect(next).toBeDisabled();
+  await expect(list.locator("li")).toHaveCount(5);
+  await expect(list.locator("li").last()).toContainText(names[204]);
+  await page.getByRole("button", { name: "上一页" }).click();
+  await expect(list.locator("li").first()).toContainText(names[150]);
+  const search = page.getByRole("searchbox");
+  await search.fill("identifier_204");
+  await expect(list.locator("li")).toHaveCount(1);
+  await expect(list).toContainText(names[204]);
+  await expect(next).toBeHidden();
+  await search.fill("unavailable material");
+  await expect(list).toHaveText("没有匹配的方块。");
+  await search.clear();
+  await expect(list.locator("li").first()).toContainText(names[0]);
 });

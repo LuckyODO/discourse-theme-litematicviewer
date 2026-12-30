@@ -93,7 +93,16 @@ test("a large transparent surface reuses the index storage across viewpoint chan
   sorter.update(view);
   assert.equal(indices[0], (count - 1) * 6);
   assert.equal(indices.at(-1), 5);
-  sorter.update(view.map((value, index) => (index === 14 ? 10 : value)));
+  const translated = [...view];
+  translated[12] = -300;
+  translated[13] = 555;
+  translated[14] = 10;
+  translated[6] = 1e-15;
+  assert.equal(
+    sorter.update(translated),
+    false,
+    "pan/zoom must not dirty the GPU index buffer"
+  );
   assert.equal(sorter.indices, indices);
   assert.equal(indices[0], (count - 1) * 6);
 });

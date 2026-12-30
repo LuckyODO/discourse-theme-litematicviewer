@@ -477,7 +477,14 @@ function readBlocks(longArray, count, paletteLength) {
   if (longArray.length !== expected) {
     invalid("Block state array does not match the region volume.");
   }
-  const blocks = new Uint32Array(count);
+  // Reserve one additional index for air if overlapping selections erase a cell.
+  const BlockArray =
+    paletteLength < 256
+      ? Uint8Array
+      : paletteLength < 65536
+        ? Uint16Array
+        : Uint32Array;
+  const blocks = new BlockArray(count);
   const mask = (1 << bits) - 1;
   // Litematic longs form one continuous little-bit-order stream. NBT stores
   // each individual 64-bit word big-endian; entries may straddle words.
@@ -762,6 +769,9 @@ export async function parseLitematic(input, overrides = {}) {
     invalid("The compressed schematic is damaged.");
   } finally {
     reader.releaseLock();
+  }
+  if (chunks.length === 1) {
+    return parseLitematicData(chunks[0], limits);
   }
   const expanded = new Uint8Array(length);
   let offset = 0;

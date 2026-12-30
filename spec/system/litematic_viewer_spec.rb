@@ -304,7 +304,8 @@ RSpec.describe "Litematic attachment previews" do
       expect(material_toggle["aria-expanded"]).to eq("true")
       within ".litematic-materials__panel" do
         expect(page).to have_content("Entire schematic")
-        expect(page).to have_css("li", text: "stone1", count: 1)
+        expect(page).to have_css("li .litematic-materials__name", text: "Stone", count: 1)
+        expect(page).to have_css("li .litematic-materials__quantity", text: "1", count: 1)
       end
       expect(page.evaluate_script(<<~JS)).to eq(true)
         (() => {

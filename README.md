@@ -1,6 +1,6 @@
 # Discourse Litematic Viewer
 
-将帖子中的 `.litematic` 上传附件显示为 **文件名 · 3D 预览 · 下载**。点击后在 Discourse 原生弹窗中旋转、缩放、查看分层和材料。渲染器、Minecraft 原版方块模型与材质、解析 worker 随主题组件安装，文件在访客浏览器内处理，**不依赖公共预览网站，也不需要额外部署服务或资源包地址**。
+将帖子中的 `.litematic` 上传附件显示为 **文件名 · 3D 预览 · 下载**。点击后可在 Discourse 原生弹窗中切换视角、逐层查看结构、点选方块和搜索材料。渲染器、Minecraft 原版方块模型与材质、解析 worker 随主题组件安装，文件在访客浏览器内处理，**不依赖公共预览网站，也不需要额外部署服务或资源包地址**。
 
 附件按帖子内容宽度对齐，文件大小显示在文件名下方。预览与下载按钮作为一组排列，窄屏或较大字号下整组换行，长文件名省略显示并保留完整名称提示。
 
@@ -14,17 +14,25 @@
 
 最低目标版本为 **Discourse 2026.10.0-latest**，使用该版本的 `ui-kit` 弹窗接口。更旧版本需要升级或单独适配。安装时无需执行构建命令，仓库已包含构建后的资源。
 
+## 查看投影
+
+- **切换视角**　3D 视图中拖动旋转，右键或双指拖动平移。正面、侧面和俯视使用正交投影，直接拖动即可平移。俯视图上方为北（−Z），右侧为东（+X）。切回先前视角会保留上次的缩放和位置。
+- **缩放与复位**　滚轮、双指捏合或右侧的加减按钮可缩放。点重置视角按钮让模型重新适应画布。画布获得焦点后也可用 `+`、`-` 和 `Home`。3D 和俯视图支持开关参考网格，浏览器允许时可进入全屏。
+- **查看方块**　点击或轻触方块，可查看名称、ID、坐标和保存的方块状态。坐标以投影文件的原点为准。点击空白处或详情上的关闭按钮可取消选择。
+- **逐层搭建**　拖动底部滑块或点击上下箭头，默认保留所选高度及以下的方块（Y ≤）。开启「单层」只看该高度（Y =）。点击显示 Y 值的按钮可恢复全部层。单层投影会自动隐藏分层工具。
+- **查找材料**　打开「材料」可按显示名或方块 ID 搜索，每页 50 种。默认统计完整投影，开启「单层」后可切换至当前 Y 层的数量。点击一行，只显示该材料并露出原先被挡住的表面。点画面左上角的「只看」标签可恢复全部材料。按 Esc 可收起材料面板。
+
+材料数量按投影中的方块格数计算，不含箱子库存，也未换算为生存模式的物品需求。筛选只改变画面，不影响统计和原文件。如果切层或筛选后暴露的表面超过预览上限，查看器会保留上一次成功显示的画面和选择。
+
 ## 预览范围
 
-内置 **Minecraft Java 26.3 原版方块模型、方块状态与材质**。根据投影中的状态选择原版 JSON 模型，处理楼梯内外角、上下半部、栅栏连接、门的朝向与开关、铁轨转弯等形状；玻璃、染色玻璃和水使用半透明混合。可旋转、缩放、重置视角、按高度切层并查看材料数量。材料列表最多显示 200 种，并提示剩余种类数量。
+内置 **Minecraft Java 26.3 原版方块模型、方块状态与材质**。根据投影中的状态选择原版 JSON 模型，处理楼梯内外角、上下半部、栅栏连接、门的朝向与开关、铁轨转弯等形状。玻璃、染色玻璃和水使用半透明混合。实体方块交接处带有柔和的明暗变化，便于看清凹角和层次。
 
 特殊方块使用内置的原版实体材质和静态模型：单箱、双箱、陷阱箱、末影箱、铜箱、16 色站立与墙上旗帜、潜影盒、原版头颅、饰纹陶罐、钟和潮涌核心。床、告示牌与悬挂告示牌复用 26.3 的原版 JSON 模型。旗帜读取投影中的新旧格式图案（最多 16 层），陶罐读取四侧陶片数据；相同方块状态下的不同装饰分别保留。
 
 附魔台包含静态展开的书本；末地传送门和末地折跃门使用原版星点纹理的静态表面，不模拟游戏内动态着色、视差或光束。
 
-2.3.1 修复了普通、陷阱和铜双箱的侧面贴图错误。只保存双箱一半的投影会将该方块预览为闭合单箱；完整双箱按实际相邻状态连接，也支持两个区域之间的连接。
-
-点击 **材料（种类数）** 打开可滚动面板，查看整个投影各方块的数量。统计不随切层变化，按投影中的方块格数计算，不包含箱子库存，也不是生存模式所需物品的换算清单。材料面板独立于 Discourse 的折叠内容样式；按 Esc 先收起面板，再次按下关闭预览。
+只保存双箱一半的投影会将该方块预览为闭合单箱；完整双箱按实际相邻状态连接，也支持两个区域之间的连接。
 
 支持 Litematic 格式版本 5–7。预览限制为：解压数据 128 MiB、区域总体积 400 万、可见方块 100 万、区域数 256、每轴跨度 2048 方块、方块实体数据 65,536 条、网格面总数 20 万（其中半透明面最多 65,536），以及 8192 种不同模型变体（含装饰）。压缩文件另受下方大小设置与 64 MiB 硬上限约束。
 
@@ -41,15 +49,16 @@
 | `load_timeout_seconds` | `90`   | 下载、解析和首次渲染的总超时，范围 15–300 秒            |
 | `viewer_theme`         | `auto` | `auto` 跟随当前论坛主题，或指定 `light` / `dark`        |
 
-界面提供简体中文和英文。2.3 版内置原版普通与特殊方块模型、材质图集，无需填写查看器或材质包地址。
+界面提供简体中文和英文。原版方块使用组件内置的显示名，并保留方块 ID 方便核对。模组方块保留完整命名空间。
 
 ## 性能与附件权限
 
 - 浏览帖子时只增强附件链接；点击预览才下载文件、加载渲染库和内置图集并启动解析 worker。
 - 图集 PNG 字节作为 Base64 随渲染器脚本分发，在浏览器内解码，不请求外部材质图片。渲染脚本和 worker 使用论坛的同源主题资源路径。
-- 解析在独立 worker 中完成；关闭或替换弹窗、离开当前主题、超时或失败时，取消下载并释放 worker、画布、纹理及图像解码资源。
-- 绘制按交互更新，限制像素密度和模型复杂度，避免持续占用 GPU。
-- 不透明面与半透明面分别批量绘制，视角变化时只更新半透明面的排序，不为每个玻璃或水方块创建单独绘制对象。
+- 独立 worker 解析投影并生成网格，浏览器同时解码内置图集。关闭或替换弹窗、离开当前主题、超时或失败时，取消下载并释放 worker、画布、纹理及图像解码资源。
+- 同一预览内复用已解析的模型变体，每格用 16 位索引指向变体。单层模式只遍历对应的水平切面。传输的法线和颜色使用归一化字节，位置与纹理坐标保留 32 位浮点精度。
+- 绘制按交互更新，限制像素密度和模型复杂度，避免持续占用 GPU。只在点选方块时做射线检测。
+- 不透明面与半透明面分别批量绘制，仅当相机朝向改变时重新排序半透明面，不为每个玻璃或水方块创建单独绘制对象。
 - 特殊方块与旗帜图案也合并进同一网格，不按方块创建独立 Mesh；相同外观复用有上限的模型缓存。方块实体只读取渲染所需的装饰字段，跳过库存、皮肤 URL 等无关数据。
 - 下载过程中检查累计字节数；解压数据、投影体积、方块数和生成网格分别设有上限。超过上限时显示错误，保留下载入口。
 - 保留原始附件节点和权限 URL，兼容 Discourse 短链接解析、无限滚动和帖子重新渲染。同源附件按当前访客权限读取；跨域存储需要允许论坛来源的 CORS 响应。
@@ -84,9 +93,9 @@ pnpm test:browser
 
 `pnpm build:viewer` 会先重建图集与模型数据，再由 esbuild 将渲染器和解析 worker 打包为 `assets/litematic-renderer.js` 与 `assets/litematic-worker.js`，通过 `about.json` 注册为主题资源。修改源码、模型或材质后应重新构建并提交产物；运行时不从 npm、Mojang 或公共 CDN 下载依赖和资源。
 
-单元测试覆盖附件识别、解析限制、模型状态、网格生成、透明面排序、下载限额、超时和资源清理。独立浏览器测试在桌面和移动视口中强制执行真实 WebGL 渲染、像素和交互检查，不因缺少 WebGL 而跳过。浏览器测试页面添加 `?showcase=1` 可加载包含楼梯、连接栅栏、门、铁轨、多层玻璃、水池及含水台阶的合成投影。
+单元测试覆盖附件识别、解析限制、模型状态、网格生成、切面与材料筛选、坐标、透明面排序、下载限额、超时和资源清理。独立浏览器测试在桌面和移动视口中强制执行真实 WebGL 渲染、像素和交互检查，不因缺少 WebGL 而跳过。浏览器测试页面添加 `?showcase=1` 可加载包含楼梯、连接栅栏、门、铁轨、多层玻璃、水池及含水台阶的合成投影。
 
-添加 `?special=1` 可查看箱子、旗帜图案、潜影盒、床、头颅、陶罐等特殊方块的合成投影。回归测试比较有无旗帜图案的实际画面，校验相机能容纳超出方块边界的模型，并在 Discourse 折叠样式下验证材料列表可读、滚动和键盘行为。
+添加 `?special=1` 可查看箱子、旗帜图案、潜影盒、床、头颅、陶罐等特殊方块的合成投影。回归测试比较有无旗帜图案的实际画面，校验相机能容纳超出方块边界的模型，并验证各视角的位置恢复、触摸点选、全屏、横竖屏布局、材料搜索与分页、分层统计和失败回退。
 
 `spec/system/litematic_viewer_spec.rb` 在 Discourse 官方主题 CI 中使用实际存储的 gzip 附件，验证帖子增强、按需加载、原生弹窗、关闭与重开、失败下载和停用行为，并在论坛 CSP 下强制运行真实同源 worker 的解析与网格生成。弹窗测试在加载渲染库前独立检测浏览器 WebGL2 能力：支持时必须成功渲染；不支持时必须显示明确错误并保留下载、关闭和重开功能。官方 CI 容器的图形后端可能只能验证这一降级路径，完整真实渲染仍由上述独立浏览器测试强制验证。
 
@@ -106,4 +115,8 @@ pnpm test:browser
 
 A self-contained Discourse theme component that adds **3D preview** and **Download** controls to uploaded `.litematic` attachments. It loads its bundled renderer, Minecraft Java 26.3 vanilla block models, texture atlas, and parsing worker only when requested, then opens a native Discourse dialog. No public viewer, resource-pack URL, or additional hosting is required. Atlas PNG bytes are embedded in the renderer script and decoded locally.
 
-Add `litematic` to `authorized extensions`, install this repository as a theme component, and attach it to your active themes. Requires Discourse 2026.10.0-latest or newer. Static JSON models follow blockstate properties; glass and water use sorted transparency, and fluid surfaces account for neighboring levels and waterlogging. Animated textures use their first frame, biome colors use fixed tints, and fluids do not simulate or animate. Version 2.3 also bundles static special models for chests, banners with saved patterns, shulker boxes, vanilla heads, decorated pots, bells and conduits; beds and signs use the original 26.3 JSON geometry. Sign text and remote player skins are not loaded. Chest lids remain closed and moving parts remain static. Unknown or unsupported blocks use approximate fallback models, with their count shown in the viewer. Mobs and other entities are not included. The Materials button opens a scrollable panel showing whole-schematic block counts, independent of layer selection and Discourse details styling. Original downloads and attachment permissions remain intact. Minecraft textures, models and blockstate resources retain Mojang/Microsoft copyright separately from the code's MIT license.
+Add `litematic` to `authorized extensions`, install this repository as a theme component, and attach it to your active themes. Requires Discourse 2026.10.0-latest or newer. Static JSON models follow blockstate properties; glass and water use sorted transparency, and fluid surfaces account for neighboring levels and waterlogging. Animated textures use their first frame, biome colors use fixed tints, and fluids do not simulate or animate. The component also bundles static special models for chests, banners with saved patterns, shulker boxes, vanilla heads, decorated pots, bells and conduits; beds and signs use the original 26.3 JSON geometry. Sign text and remote player skins are not loaded. Chest lids remain closed and moving parts remain static. Unknown or unsupported blocks use approximate fallback models, with their count shown in the viewer. Mobs and other entities are not included.
+
+Switch between 3D, front, side and top views. Each view remembers its own framing. Click or tap a block to inspect its schematic coordinates, ID and state. Use the layer slider to cut away higher blocks, or select **Single layer** for a horizontal slice. Click the Y value to restore all layers.
+
+**Materials** supports search by name or ID, with 50 entries per page. Switch between whole-schematic counts and single-layer counts when a slice is active. Select a material to reveal its placement and click the filter above the canvas to restore the other materials. Counts refer to blocks, excluding inventories. Original downloads and attachment permissions remain intact. Minecraft textures, models and blockstate resources retain Mojang/Microsoft copyright separately from the code's MIT license.

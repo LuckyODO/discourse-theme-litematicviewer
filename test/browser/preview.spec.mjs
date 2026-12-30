@@ -207,7 +207,7 @@ test("supports layers, material counts, zoom, and reset", async ({ page }) => {
     page
       .locator(".litematic-materials__list li")
       .filter({ hasText: "grass_block" })
-  ).toHaveText("grass_block81");
+  ).toHaveText("草方块grass_block81");
   await page.locator(".litematic-materials__toggle").click();
   const layer = page.getByRole("slider", { name: "分层" });
   await layer.focus();

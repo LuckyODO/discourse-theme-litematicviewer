@@ -37,7 +37,7 @@ export default class LitematicPreview extends Component {
   }
 
   get statusText() {
-    const key = this.phase === "download" ? "download_status" : "viewer";
+    const key = this.phase === "download" ? "download_status" : this.phase;
     return i18n(themePrefix(`litematic.${key}`));
   }
 
@@ -50,6 +50,13 @@ export default class LitematicPreview extends Component {
   @action
   beforeClose({ initiatedBy }) {
     if (initiatedBy === CLOSE_INITIATED_BY_ESC) {
+      if (
+        document.fullscreenElement &&
+        this.stage?.contains(document.fullscreenElement)
+      ) {
+        document.exitFullscreen();
+        return false;
+      }
       // DModal handles Escape in document capture, before the renderer can.
       const materials = this.stage?.querySelector(
         '.litematic-materials__toggle[aria-expanded="true"]'
@@ -90,7 +97,27 @@ export default class LitematicPreview extends Component {
         "materials",
         "materials_scope",
         "materials_empty",
-        "more_materials",
+        "grid",
+        "expand",
+        "shrink",
+        "perspective",
+        "front",
+        "side",
+        "top",
+        "view",
+        "single_layer",
+        "layer_down",
+        "layer_up",
+        "empty_layer",
+        "layer_limit",
+        "search",
+        "no_matches",
+        "isolate",
+        "clear_filter",
+        "types",
+        "previous_page",
+        "next_page",
+        "clear_selection",
         "blocks",
         "dimensions",
         "basic_models",

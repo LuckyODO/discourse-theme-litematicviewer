@@ -17,6 +17,9 @@ if (params.has("showcase")) {
   attachment.textContent = "原版模型与透明效果.litematic";
   attachment.setAttribute("data-orig-filename", "原版模型与透明效果.litematic");
 }
+if (params.has("english")) {
+  document.documentElement.lang = "en";
+}
 const modal = document.querySelector("dialog");
 const stage = document.querySelector(".litematic-preview__stage");
 const status = document.querySelector(".litematic-preview__status");
@@ -79,23 +82,45 @@ function open(item) {
     loadRenderer,
     maxBytes: params.has("small") ? 16 : 32 * 1024 * 1024,
     timeoutMs: params.has("timeout") ? 300 : 90000,
-    theme: "light",
-    labels: {
-      canvas_label: "可交互的 3D 预览",
-      reset: "重置视角",
-      zoom_in: "放大",
-      zoom_out: "缩小",
-      layer: "分层",
-      all_layers: "全部层",
-      materials: "材料",
-      materials_scope: "完整投影",
-      materials_empty: "此投影没有方块。",
-      more_materials: "种其他方块",
-      blocks: "个方块",
-      dimensions: "尺寸",
-      basic_models: "原版方块模型与材质",
-      fallback_models: "个方块使用后备模型",
-    },
+    theme: params.get("theme") || "light",
+    labels: params.has("english")
+      ? {}
+      : {
+          canvas_label: "可交互的 3D 预览",
+          reset: "重置视角",
+          zoom_in: "放大",
+          zoom_out: "缩小",
+          layer: "分层",
+          all_layers: "全部层",
+          materials: "材料",
+          materials_scope: "完整投影",
+          materials_empty: "此投影没有方块。",
+          grid: "网格",
+          expand: "全屏",
+          shrink: "退出全屏",
+          perspective: "3D",
+          front: "正面",
+          side: "侧面",
+          top: "俯视",
+          view: "视图",
+          single_layer: "单层",
+          layer_down: "降低一层",
+          layer_up: "升高一层",
+          empty_layer: "这一层没有可见方块。",
+          layer_limit: "这一层过于复杂，已保留上一视图。",
+          search: "搜索名称或方块 ID",
+          no_matches: "没有匹配的方块。",
+          isolate: "只看",
+          clear_filter: "显示全部材料",
+          types: "种方块",
+          previous_page: "上一页",
+          next_page: "下一页",
+          clear_selection: "取消选择",
+          blocks: "个方块",
+          dimensions: "尺寸",
+          basic_models: "原版方块模型与材质",
+          fallback_models: "个方块使用后备模型",
+        },
     onStatus(event) {
       window.previewEvents.push(event);
       modal.dataset.state = event.state;
@@ -108,7 +133,11 @@ function open(item) {
           ? `预览暂不可用（${event.error}），仍可下载文件。`
           : event.phase === "download"
             ? "正在下载投影文件…"
-            : "正在准备 3D 预览…";
+            : event.phase === "parse"
+              ? "正在读取方块数据…"
+              : event.phase === "mesh"
+                ? "正在生成模型…"
+                : "正在准备 3D 预览…";
       if (Number.isFinite(event.progress)) {
         progress.max = 100;
         progress.value = event.progress;
