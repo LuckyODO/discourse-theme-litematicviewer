@@ -110,10 +110,13 @@ RSpec.describe "Litematic attachment previews" do
       browser_page.on(
         "request",
         lambda do |request|
+          # CDP also reports inline SVG data URLs containing literal spaces.
+          # Only network URLs belong in the asset and external request logs.
+          next unless request.url.start_with?("http://", "https://")
+
           uri = URI(request.url)
           asset_requests << uri.path if @asset_paths.include?(uri.path)
-          if %w[http https].include?(uri.scheme) &&
-               ![Capybara.server_host, "localhost", "test.localhost"].include?(uri.host)
+          unless [Capybara.server_host, "localhost", "test.localhost"].include?(uri.host)
             external_requests << request.url
           end
         end,
