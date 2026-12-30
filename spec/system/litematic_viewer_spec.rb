@@ -46,6 +46,17 @@ RSpec.describe "Litematic attachment previews" do
     )
   end
 
+  # Current Discourse uses MiniCapybaraDriver. Earlier supported versions
+  # expose the same request, route and evaluation APIs through Playwright.
+  def with_viewer_page(&block)
+    driver = page.driver
+    if driver.respond_to?(:with_browser_page)
+      driver.with_browser_page(&block)
+    else
+      driver.with_playwright_page(&block)
+    end
+  end
+
   # Probe the browser before loading the renderer. A renderer failure must never
   # choose the fallback branch; real rendering remains mandatory when supported.
   def webgl_available?
@@ -53,7 +64,7 @@ RSpec.describe "Litematic attachment previews" do
       (() => {
         const canvas = document.createElement("canvas");
         const gl = canvas.getContext("webgl2", {
-          antialias: true, alpha: false, powerPreference: "low-power",
+          antialias: true, alpha: true, powerPreference: "low-power",
         });
         const available = Boolean(gl);
         gl?.getExtension("WEBGL_lose_context")?.loseContext();
@@ -67,7 +78,9 @@ RSpec.describe "Litematic attachment previews" do
       expect(page).to have_css(".litematic-model-summary", text: /1.*1 × 1 × 1/, wait: 20)
       expect(page).to have_no_css(".litematic-preview__status")
       expect(page).to have_css(".litematic-preview__stage canvas", count: 1)
-      expect(page).to have_css(".litematic-layer")
+      expect(page).to have_css(".litematic-layer:disabled", visible: :all)
+      expect(page).to have_no_css(".litematic-viewer__toolbar")
+      expect(page).to have_button("Top")
       expect(page).to have_button("Reset view")
       expect(find(".litematic-model-summary")["data-block-count"]).to eq("1")
     else
@@ -93,7 +106,7 @@ RSpec.describe "Litematic attachment previews" do
         URI(@theme.theme_fields.find_by!(name: name).javascript_cache.local_url).path
       end
 
-    page.driver.with_playwright_page do |browser_page|
+    with_viewer_page do |browser_page|
       browser_page.on(
         "request",
         lambda do |request|
@@ -210,7 +223,7 @@ RSpec.describe "Litematic attachment previews" do
     expect(page).to have_button("3D preview")
 
     result = nil
-    page.driver.with_playwright_page do |browser_page|
+    with_viewer_page do |browser_page|
       result =
         browser_page.evaluate(
           <<~JS,
